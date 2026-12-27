@@ -4,7 +4,8 @@
 // ahead of time and parked in a hidden holder, so a page can be picked up instantly.
 import { $, prefs } from "./util.js";
 import { book } from "./book.js";
-import { fill, today } from "./diary.js";
+import { fill } from "./diary.js";
+import { bookmarkSpread } from "./bookmark.js";
 
 const PER = 4, BLANK = 40;
 const TILT = [-1.2, 1, 1.4, -0.9];
@@ -20,7 +21,7 @@ const built = new Map();                              // "spread:side" -> elemen
 
 export const written = () => Math.ceil(pages.wins.length / PER);          // spreads with something on them
 export const spreadCount = () => 365;
-export const latest = () => today();
+export const latest = () => bookmarkSpread();
 
 const make = (tag, cls, text) => {
   const e = document.createElement(tag);

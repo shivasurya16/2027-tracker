@@ -6,7 +6,8 @@
 // perpendicular bisector of CP; the part of the page on C's side has folded over.
 import { $, clamp, ui, phone } from "./util.js";
 import { book, geometry } from "./book.js";
-import { pages, slots, pageEl, stash, tidy, spreadCount, latest } from "./pages.js";
+import { pages, slots, pageEl, stash, tidy, spreadCount } from "./pages.js";
+import { bookmarkSpread } from "./bookmark.js";
 
 const flatEl = $("flat"), layer = $("turn");
 const cur = $("tCur"), curPaper = $("tCurPaper"), cast = $("tCast"), castG = $("tCastG");
@@ -125,7 +126,8 @@ function start(dir, gy, mode, to) {
   box(flapPaper, side ? m.L : m.R, 1 - side, m); flapPaper.replaceChildren(T.flapEl);
   layer.classList.add("on");
   flatEl.classList.add("turning-" + (side ? "r" : "l"));
-  T.rib = pages.spread === latest() ? "leave" : next === latest() ? "arrive" : null;
+  const bookmark = bookmarkSpread();
+  T.rib = pages.spread === bookmark ? "leave" : next === bookmark ? "arrive" : null;
   rib.style.display = T.rib ? "block" : ""; rib.style.opacity = "";
   if (T.rib) {
     const leave = T.rib === "leave", mine = leave ? side : 1 - side;       // which half rides in the turn layer

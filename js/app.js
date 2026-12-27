@@ -8,6 +8,7 @@ import { initZoom, openZoom } from "./zoom.js";
 import { land } from "./add.js";
 import { initLook, closeLook, coverHex } from "./look.js";
 import { hello, helloAction, greeting } from "./hello.js";
+import { startBookmarkSync } from "./bookmark.js";
 
 const bookEl = $("book"), hint = $("hint");
 const OPTIONS = { frame: false, transparent: true, hasShadow: false, dragHeight: 0,
@@ -20,6 +21,17 @@ const app = {
   store: browserStorage(),
   wins: [],
 };
+
+function moveBookmark(spread) {
+  whenIdle(() => {
+    if (book.state === "open") {
+      flipTo(spread);
+      panTo(pageFor(spread), 620);
+    } else {
+      show(spread);
+    }
+  });
+}
 
 // ---------------------------------------------------------------- the line under the shut book
 let hintTimer = 0;
@@ -558,6 +570,7 @@ async function lightUp() {
 addEventListener("lwa-storage-lost", () => say("this browser will not keep wins after you close the page", 0));
 await loadArt(prefs.get("cover", "black")).catch(() => loadArt("black"));   // a cover whose art is not here yet
 placePages();
+startBookmarkSync(moveBookmark);
 document.fonts?.ready.then(() => { if (book.state === "shut") settle(); });   // the card's height changes with its font
 await hello({ open: openDiary, done() { settle(); whenIdle(() => setWins(app.wins, app.store, { jump: false })); } });
 settle();
