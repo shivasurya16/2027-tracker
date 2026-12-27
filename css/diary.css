@@ -14,6 +14,7 @@
 .ref .big{font-weight:600;font-size:calc(25*var(--k))}.ref .huge{font-weight:600;font-size:calc(48*var(--k));line-height:1.1}
 .ref .sub{font-size:calc(11.5*var(--k))}.ref .tiny{font-size:calc(10*var(--k))}
 .ref .script,.ref .quote{font:calc(17*var(--k))/1.3 DS,cursive}.ref .quote{font-size:calc(15*var(--k))}
+.ref .at.quote-wrap{white-space:normal;overflow-wrap:break-word;line-height:1.25}
 .ref .mark{font:calc(52*var(--k))/1 DH,serif;color:#2f5a41}
 .ref .card{background:linear-gradient(#e9e8d8aa,#f0eadbaa);border:1px solid #d9d5c2;border-radius:calc(11*var(--k))}
 .ref .ic svg{width:100%;height:100%;stroke:#2f5a41;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
