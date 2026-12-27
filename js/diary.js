@@ -81,7 +81,7 @@ function dashboard(p, i) {
     const bar = txt(x, 535 - h, "col", null, 15, h); bar.title = v + "%"; bar.style.opacity = 0.65 + n * 0.058;
     p.append(bar, txt(x - 6, 540, "tiny ctr", day, 27));
   });
-  const quotes = [["Discipline today,", "builds the life you want tomorrow."], ["Consistency", "beats intensity."], ["Small steps.", "Big changes."]][Math.floor(i / 7) % 3];
+  const quotes = [["The mountain and I have something in common:", "we both peak"]];
   p.append(art("hill", 312, 590, 183, 123), card(36, 579, 272, 134), txt(48, 588, "mark", "“"), txt(44, 614, "quote ctr", quotes[0], 256), txt(44, 640, "quote ctr", quotes[1], 256),
     txt(150, 682, "sub", "— 2027 Progress Diary ♡"), art("leaf-bl", 48, 718, 56, 46));
 }
