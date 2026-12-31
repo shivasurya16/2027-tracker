@@ -1,0 +1,17 @@
+{
+  "name": "2027-progress-diary",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A 2027 progress tracking diary that looks like a physical notebook.",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node -e \"process.exit(0)\"",
+    "hash-pin": "node scripts/hash-pin.js",
+    "lint": "node --check server.js && node --check lib/auth.js && node --check api/diary.js && node --check api/auth/session.js && node --check api/auth/verify.js && node --check api/auth/setup.js && node --check api/auth/logout.js && node --check js/auth.js && node --check js/app.js && node --check js/diary.js && node --check js/pages.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}

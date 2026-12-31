@@ -123,6 +123,15 @@ export function setWins(wins, store, { jump = true } = {}) {
   show(jump ? latest() : pages.spread);
 }
 
+// Clear all rendered page content from the DOM when locking the diary.
+export function clearPages() {
+  pages.wins = [];
+  for (const el of built.values()) el.remove();
+  built.clear();
+  slots.forEach((s) => s.replaceChildren());
+  holder.replaceChildren();
+}
+
 export const slotFor = (id) => slots.map((s) => [...s.querySelectorAll(".slot[data-id]")].find((e) => e.dataset.id === id)).find(Boolean);
 
 // A note changed: rewrite just that caption, wherever the win is built.

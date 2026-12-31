@@ -2,13 +2,26 @@
 import { $, clamp, lerp, easeInOutCubic, tween, prefs, wait, ui, phone, deviceWord } from "./util.js";
 import { book, SIZES, restPx, loadArt, draw, geometry, open, close, onBook, flash, stamp } from "./book.js";
 import { browserStorage, fileStorage, migrate } from "./storage.js";
-import { pages, setWins, placePages, show, latest, spreadCount } from "./pages.js";
+import { pages, setWins, clearPages, placePages, show, latest, spreadCount } from "./pages.js";
 import { whenIdle, settled, flip, flipTo, turning, onStep, debug as turnDebug } from "./turn.js";
 import { initZoom, openZoom } from "./zoom.js";
 import { land } from "./add.js";
 import { initLook, closeLook, coverHex } from "./look.js";
 import { hello, helloAction, greeting } from "./hello.js";
 import { startBookmarkSync } from "./bookmark.js";
+import { syncDiaryFromServer, stopDiarySync } from "./diary.js";
+import {
+  checkSession,
+  isUnlocked,
+  isTransitioning,
+  markSessionUnlocked,
+  presentPinScreen,
+  handleSessionExpired,
+  lockNow,
+  onLock,
+  setBeforeLock,
+  setAfterUnlock,
+} from "./auth.js";
 
 const bookEl = $("book"), hint = $("hint");
 const OPTIONS = { frame: false, transparent: true, hasShadow: false, dragHeight: 0,
@@ -23,6 +36,7 @@ const app = {
 };
 
 function moveBookmark(spread) {
+  if (!isUnlocked()) return;
   whenIdle(() => {
     if (book.state === "open") {
       flipTo(spread);
@@ -151,7 +165,7 @@ onStep((dir) => {
 });
 
 async function openDiary() {
-  if (book.state !== "shut" || ui.modal) return;
+  if (!isUnlocked() || isTransitioning() || book.state !== "shut" || ui.modal) return;
   book.pan = panAim = pageFor(pages.spread);
   setIgnore(false);
   const hovered = bookEl.classList.contains("hover");
@@ -159,15 +173,14 @@ async function openDiary() {
   await open({ hovered });
 }
 async function closeDiary() {
-  if (book.state !== "open" || ui.modal) return;
+  if (!isUnlocked() || isTransitioning() || book.state !== "open" || ui.modal) return;
   closeLook();
   await settled();                                    // a page in the air lands first
-  if (!(await close())) return;
-  settle();
-  if (app.overlay && !pointerOn) setIgnore(true);
+  // Manual close plays the existing closing animation, then activates the locked state.
+  await lockNow({ skipClose: false });
 }
-addEventListener("keydown", (e) => { if (e.key === "Escape" && !ui.modal) closeDiary(); });
-bookEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && book.state === "shut") { e.preventDefault(); openDiary(); } });
+addEventListener("keydown", (e) => { if (isUnlocked() && !isTransitioning() && e.key === "Escape" && !ui.modal) closeDiary(); });
+bookEl.addEventListener("keydown", (e) => { if (isUnlocked() && !isTransitioning() && e.key === "Enter" && book.state === "shut") { e.preventDefault(); openDiary(); } });
 // A click on the desk closes the book, but only a plain click that both starts and ends clear of it:
 // a page dragged past the edge, or a corner clicked a hair outside, does not count.
 const clearOfBook = (x, y) => {
@@ -180,7 +193,7 @@ addEventListener("pointerdown", (e) => {
 }, true);
 $("desk").addEventListener("click", (e) => {
   const d = deskDown; deskDown = null;
-  if (book.state !== "open" || ui.modal || !d || turning()) return;
+  if (!isUnlocked() || isTransitioning() || book.state !== "open" || ui.modal || !d || turning()) return;
   if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6 || performance.now() - d.t > 700) return;
   if (clearOfBook(e.clientX, e.clientY)) closeDiary();
 });
@@ -307,7 +320,7 @@ async function showAdd(w, quick) {
 const wEl = $("write"), wField = $("wField"), wPic = $("wPic");
 let wBlob = null;
 function writeWin() {
-  if (ui.modal || book.state === "moving" || !wEl.hidden) return;
+  if (!isUnlocked() || ui.modal || book.state === "moving" || !wEl.hidden) return;
   ui.modal++;
   wBlob = null; wPic.hidden = true; wPic.removeAttribute("src"); wField.value = "";
   wEl.hidden = false;
@@ -566,27 +579,92 @@ async function lightUp() {
   });
 }
 
-// ---------------------------------------------------------------- start
+// ---------------------------------------------------------------- start & bidirectional auth/book sync
+let hydrated = false;
+async function hydrateTracker() {
+  const ok = await syncDiaryFromServer();
+  if (!ok && !isUnlocked() && !isTransitioning()) return false;
+  await loadWins();
+  if (!hydrated) {
+    hydrated = true;
+    await lightUp().catch(() => {});
+  }
+  return true;
+}
+
+async function restoreDraftIfAny() {
+  const draft = prefs.get("draft", null), at = draft ? app.wins.findIndex((w) => w.id === draft.id) : -1;
+  if (at >= 0 && book.state === "open" && isUnlocked()) {
+    whenIdle(() => { show(Math.floor(at / 4)); openZoom(draft.id, draft.text); });
+  }
+}
+
+async function waitBookIdle() {
+  while (book.state === "moving") await wait(30);
+}
+
+// Before locking or expiring: close open modals, wait for any page turn, and play the full existing close animation.
+setBeforeLock(async (_reason, { skipClose = false } = {}) => {
+  closeLook();
+  $("write").hidden = true;
+  $("zoom").hidden = true;
+  $("hello").hidden = true;
+  for (const dlg of document.querySelectorAll("dialog[open]")) {
+    try { dlg.close(); } catch { /* ignore */ }
+  }
+
+  await waitBookIdle();
+  await settled();
+  if (!skipClose && book.state === "open") {
+    await close();
+    settle();
+    if (app.overlay && !pointerOn) setIgnore(true);
+  }
+});
+
+// Immediately after book is fully closed & locked: stop syncing and clear all tracker DOM data.
+onLock(() => {
+  stopDiarySync();
+  app.wins = [];
+  clearPages();
+});
+
+// After correct PIN verification: hydrate data in background while playing the full existing open animation.
+// auth.js unlocks access ONLY after this promise resolves (opening animation finished).
+setAfterUnlock(async () => {
+  await waitBookIdle();
+  book.pan = panAim = pageFor(pages.spread);
+  const dataReady = hydrateTracker();
+  const opened = book.state === "shut" ? open({ ms: 1000 }) : Promise.resolve(true);
+  await Promise.all([opened, dataReady]);
+  settle();
+  setTimeout(() => void restoreDraftIfAny(), 0);
+});
+
+addEventListener("diary-session-expired", () => void handleSessionExpired());
 addEventListener("lwa-storage-lost", () => say("this browser will not keep wins after you close the page", 0));
+
+const sessionPromise = checkSession();
 await loadArt(prefs.get("cover", "black")).catch(() => loadArt("black"));   // a cover whose art is not here yet
 placePages();
 startBookmarkSync(moveBookmark);
 document.fonts?.ready.then(() => { if (book.state === "shut") settle(); });   // the card's height changes with its font
-await hello({ open: openDiary, done() { settle(); whenIdle(() => setWins(app.wins, app.store, { jump: false })); } });
 settle();
-// test hook: hold the motion at any point, and look at state
-window.__lwa = { app, book, pages, writeWin, ui, turn: turnDebug, pose(v) { book.state = v >= 1 ? "open" : v > 0 ? "moving" : "shut"; bookEl.classList.toggle("busy", v > 0); book.t = v; draw(); } };
-await loadWins();
-// An empty diary gets one example win taped in, once, so it is clear what goes here. It can be removed like any other.
-if (false) {
-  try {
-    const blob = await (await fetch("art/example.png")).blob();
-    const w = await app.store.add({ kind: "screenshot", text: "this made my week", blob });
-    prefs.set("example", w.id);
-    await loadWins();
-  } catch { /* the diary just starts empty */ }
+
+const sessionInfo = await sessionPromise;
+if (sessionInfo.state === "UNLOCKED") {
+  // Valid session on refresh: hydrate while playing the existing opening animation, then allow access.
+  book.pan = panAim = pageFor(pages.spread);
+  await Promise.all([open({ ms: 1000 }), hydrateTracker()]);
+  if (isUnlocked()) {
+    markSessionUnlocked();
+    void restoreDraftIfAny();
+  }
+} else {
+  // Locked / expired / setup: keep the tracker closed and concealed until the correct PIN is entered.
+  clearPages();
+  await presentPinScreen(sessionInfo);
 }
-await lightUp().catch(() => {});
-// A new version reloads the page: a half-typed note comes back where it was.
-const draft = prefs.get("draft", null), at = draft ? app.wins.findIndex((w) => w.id === draft.id) : -1;
-if (at >= 0 && book.state === "shut") { await openDiary(); whenIdle(() => { show(Math.floor(at / 4)); openZoom(draft.id, draft.text); }); }
+
+// test hook: hold the motion at any point, and look at state
+window.__lwa = { app, book, pages, writeWin, ui, turn: turnDebug, pose(v) { if (!isUnlocked() || isTransitioning()) return; book.state = v >= 1 ? "open" : v > 0 ? "moving" : "shut"; bookEl.classList.toggle("busy", v > 0); book.t = v; draw(); } };

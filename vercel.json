@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "cleanUrls": false,
+  "headers": [
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate, private" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "same-origin" }
+      ]
+    }
+  ],
+  "rewrites": [
+    { "source": "/server.js", "destination": "/404" },
+    { "source": "/lib/(.*)", "destination": "/404" },
+    { "source": "/package.json", "destination": "/404" },
+    { "source": "/package-lock.json", "destination": "/404" },
+    { "source": "/vercel.json", "destination": "/404" },
+    { "source": "/metadata.json", "destination": "/404" }
+  ]
+}

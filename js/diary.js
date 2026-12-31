@@ -16,7 +16,58 @@ const NAMES = {'skill': ['Skill up 2+ hours', 'Learn something new'], 'study': [
 const OLD = ["Skill up", "Study", "Workout", "Water", "Scrolling", "Project", "Read a book", "Well-being"];
 for (const h of db.habits) if (NAMES[h.id] && OLD.includes(h.name)) [h.name, h.description] = NAMES[h.id];
 for (const e of Object.values(db.entries)) for (const t of e.tasks) if (NAMES[t.habitId] && OLD.includes(t.habitName)) [t.habitName, t.description] = NAMES[t.habitId];
-const persist = () => { if (broken) return false; try { localStorage.setItem(KEY, JSON.stringify(db)); return true; } catch { return false; } };
+let syncEnabled = false;
+async function pushToServer() {
+  if (!syncEnabled) return;
+  try {
+    const res = await fetch("/api/diary", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "diary-client" },
+      body: JSON.stringify({ habits: db.habits, entries: db.entries }),
+    });
+    if (res.status === 401) {
+      syncEnabled = false;
+      dispatchEvent(new CustomEvent("diary-session-expired"));
+    }
+  } catch { /* offline: local copy stays intact */ }
+}
+export async function syncDiaryFromServer() {
+  syncEnabled = true;
+  try {
+    const res = await fetch("/api/diary", { method: "GET", credentials: "same-origin", cache: "no-store" });
+    if (res.status === 401) {
+      syncEnabled = false;
+      dispatchEvent(new CustomEvent("diary-session-expired"));
+      return false;
+    }
+    if (!res.ok) return false;
+    const { data } = await res.json();
+    if (data && Array.isArray(data.habits) && data.entries && typeof data.entries === "object") {
+      // Preserve whichever copy has entries if server is empty and browser already had data
+      const hasServer = Object.keys(data.entries).length > 0;
+      const hasLocal = Object.keys(db.entries).length > 0;
+      if (hasServer || !hasLocal) {
+        db = { habits: data.habits, entries: data.entries };
+        try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* ignore */ }
+      } else {
+        await pushToServer();
+      }
+    } else if (Object.keys(db.entries).length > 0 || db.habits.length > 0) {
+      await pushToServer();
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+export function stopDiarySync() { syncEnabled = false; }
+const persist = () => {
+  if (broken) return false;
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { return false; }
+  void pushToServer();
+  return true;
+};
 
 const active = (d) => db.habits.filter((h) => h.from <= d && (!h.until || d < h.until));
 const snap = (h, old) => ({ habitId: h.id, habitName: h.name, description: h.description, icon: h.icon, category: h.category, target: h.target, unit: h.unit, max: !!h.max, actual: old?.actual ?? null, completed: false });

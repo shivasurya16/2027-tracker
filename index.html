@@ -5,20 +5,21 @@
 <title>2027 Progress Diary</title>
 <meta name="claude:search" content="A 2027 progress tracking diary that looks like a physical notebook. Each date is a two-page spread with a progress dashboard and a daily habit checklist.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mansalva&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Mansalva&display=swap">
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/diary.css">
 <link rel="stylesheet" href="css/calendar.css">
 <link rel="stylesheet" href="css/habits.css">
+<link rel="stylesheet" href="css/auth.css">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["overlay", "shortcuts", "menu-bar"]}</script>
 </head>
-<body class="is-shut">
+<body class="is-shut auth-locked">
 <div id="desk">
   <div id="dim"></div>
   <div id="hint" class="hit"></div>
   <div id="book" class="hit" tabindex="0" role="button" aria-label="Open the diary"><div id="lift"></div></div>
   <div id="stamp" class="stamp"></div>
-  <div id="flat">
+  <div id="flat" inert aria-hidden="true">
     <div id="base"><div id="slotR" class="pslot right"></div></div>
     <div id="tailPlain"></div>
     <div id="tailOpen"></div>
@@ -65,6 +66,49 @@
 </div>
 <input id="pick" type="file" accept=".json,application/json" hidden>
 <input id="pics" type="file" accept="image/*" multiple hidden>
+<button id="authLockBtn" type="button" hidden aria-label="Lock the diary" title="Lock diary">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+  <span>Lock</span>
+</button>
+<div id="authOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="authTitle" data-auth-state="LOCKED">
+  <div class="auth-ribbon" aria-hidden="true"></div>
+  <div class="auth-stage">
+    <div class="auth-emblem" aria-hidden="true">
+      <svg viewBox="0 0 24 24">
+        <rect x="5.5" y="11" width="13" height="9" rx="1.8"/>
+        <path class="auth-shackle" d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>
+        <circle cx="12" cy="15.5" r="1.15" fill="currentColor" stroke="none"/>
+      </svg>
+    </div>
+    <h1 id="authTitle" class="auth-title">2027 Progress Diary</h1>
+    <p class="auth-welcome">Your progress. Your journey.</p>
+    <div class="auth-divider" aria-hidden="true"><span></span><i></i><span></span></div>
+    <p id="authPrompt" class="auth-prompt">Enter your 4-digit PIN</p>
+    <div id="authPinRow" class="auth-pin-row" role="group" aria-label="Four-digit PIN"></div>
+    <p id="authStatus" class="auth-status" role="status" aria-live="polite"></p>
+    <div id="authKeypad" class="auth-keypad" role="group" aria-label="Numeric keypad">
+      <button type="button" class="auth-key" data-digit="1">1</button>
+      <button type="button" class="auth-key" data-digit="2">2</button>
+      <button type="button" class="auth-key" data-digit="3">3</button>
+      <button type="button" class="auth-key" data-digit="4">4</button>
+      <button type="button" class="auth-key" data-digit="5">5</button>
+      <button type="button" class="auth-key" data-digit="6">6</button>
+      <button type="button" class="auth-key" data-digit="7">7</button>
+      <button type="button" class="auth-key" data-digit="8">8</button>
+      <button type="button" class="auth-key" data-digit="9">9</button>
+      <button type="button" class="auth-key-text" data-action="clear">clear</button>
+      <button type="button" class="auth-key" data-digit="0">0</button>
+      <button type="button" class="auth-key-icon" data-action="backspace" aria-label="Backspace">
+        <svg viewBox="0 0 26 18" aria-hidden="true">
+          <path d="M9.5 1.5H23a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H9.5L2 9l7.5-7.5z"/>
+          <path d="M13.5 6l6 6M19.5 6l-6 6"/>
+        </svg>
+      </button>
+    </div>
+    <p class="auth-hint">4 digits &middot; type or tap</p>
+    <p id="authFootnote" class="auth-footnote"></p>
+  </div>
+</div>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
