@@ -81,6 +81,14 @@ body.auth-unlocked #flat .pslot {
   display: none;
 }
 
+/* Guarantee the PIN screen never renders during CLOSED, OPENING, or CLOSING states */
+body:not(.is-open) #authOverlay {
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 /* ---------- Top Center Burgundy Bookmark Ribbon ---------- */
 .auth-ribbon {
   position: fixed;

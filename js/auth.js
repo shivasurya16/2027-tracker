@@ -322,13 +322,21 @@ function showOverlay() {
   });
 }
 
+function hideOverlayImmediate() {
+  overlay.hidden = true;
+  overlay.classList.remove("is-visible", "is-leaving", "is-error", "is-success");
+}
+
 function hideOverlayAnimated() {
+  if (overlay.hidden) {
+    hideOverlayImmediate();
+    return Promise.resolve();
+  }
   return new Promise((resolve) => {
     overlay.classList.remove("is-visible");
     overlay.classList.add("is-leaving");
     setTimeout(() => {
-      overlay.hidden = true;
-      overlay.classList.remove("is-leaving", "is-success", "is-error");
+      hideOverlayImmediate();
       resolve();
     }, 500);
   });
@@ -483,14 +491,12 @@ async function handleUnlockSuccess(expiresAt) {
   scheduleExpiry(expiresAt);
 
   try {
+    // Hydrate tracker data in the background while the success beat and fade-out play.
+    const dataReady = afterUnlockHook ? afterUnlockHook() : Promise.resolve(true);
     await new Promise((r) => setTimeout(r, 520));
     await hideOverlayAnimated();
     clearPin({ focus: false });
-
-    // Trigger the existing tracker opening animation BEFORE allowing access.
-    if (afterUnlockHook) {
-      await afterUnlockHook();
-    }
+    await dataReady;
 
     setState("UNLOCKED");
     applyConcealed(false);
@@ -550,19 +556,26 @@ export function isTransitioning() {
   return transitioning;
 }
 
+export function isPinVisible() {
+  return !overlay.hidden;
+}
+
 export function markSessionUnlocked() {
   setState("UNLOCKED");
   applyConcealed(false);
-  overlay.hidden = true;
-  overlay.classList.remove("is-visible", "is-leaving", "is-error", "is-success");
+  hideOverlayImmediate();
   resolveUnlocked();
 }
 
 export function presentPinScreen(sessionInfo = {}) {
+  clearInterval(lockoutTimer);
+  lockoutTimer = 0;
+  lockedUntilMs = 0;
   applyConcealed(true);
   buildInputs();
   setupPhase = sessionInfo.state === "SETUP_REQUIRED" ? "create" : null;
   pendingPin = "";
+  overlay.classList.remove("is-error", "is-success", "is-leaving");
   updatePromptCopy();
 
   if (sessionInfo.lockedOut && sessionInfo.retryAfterSeconds > 0) {
@@ -593,47 +606,61 @@ export function presentPinScreen(sessionInfo = {}) {
 }
 
 export async function handleSessionExpired() {
-  if (state === "SESSION_EXPIRED" || transitioning) return;
-  transitioning = true;
-  clearExpiryTimer();
-  try {
-    // Conceal immediately when session has expired, then play closing animation.
-    applyConcealed(true);
-    if (beforeLockHook) {
-      await beforeLockHook("SESSION_EXPIRED", { skipClose: false, immediateConceal: true });
-    }
-    for (const fn of lockListeners) fn("SESSION_EXPIRED");
-    presentPinScreen({ state: "SESSION_EXPIRED" });
-  } finally {
-    transitioning = false;
-  }
+  if (state !== "UNLOCKED" || transitioning) return;
+  await lockNow({ skipClose: false, reason: "SESSION_EXPIRED" });
 }
 
-export async function lockNow({ skipClose = false } = {}) {
-  if (transitioning || state === "LOCKED" || state === "SETUP_REQUIRED") return;
+export async function lockNow({ skipClose = false, reason = "LOCKED" } = {}) {
+  if (transitioning) return;
+  const wasUnlocked = state === "UNLOCKED";
+  const hadOverlay = !overlay.hidden;
+  if (!wasUnlocked && !hadOverlay && !beforeLockHook) return;
+
   transitioning = true;
+  clearInterval(lockoutTimer);
+  lockoutTimer = 0;
+  lockedUntilMs = 0;
+  clearExpiryTimer();
+  unlockResolvers = [];
+
   if (lockBtn) {
     lockBtn.disabled = true;
     lockBtn.hidden = true;
   }
   if (flatEl) flatEl.setAttribute("inert", "");
-  clearExpiryTimer();
+  applyConcealed(true);
 
   try {
-    // Start server-side logout in parallel with the closing book animation.
-    const logoutPromise = fetch("/api/auth/logout", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: authHeaders(),
-    }).catch(() => {});
+    // 1. Dismiss the PIN screen first if visible, before starting the closing animation.
+    if (hadOverlay) {
+      await hideOverlayAnimated();
+      clearPin({ focus: false });
+    } else {
+      hideOverlayImmediate();
+    }
 
+    // 2. Revoke the server session in parallel with the closing book animation.
+    const logoutPromise = wasUnlocked
+      ? fetch("/api/auth/logout", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: authHeaders(),
+        }).catch(() => {})
+      : Promise.resolve();
+
+    // 3. Play the complete closing animation.
     if (beforeLockHook) {
-      await beforeLockHook("LOCKED", { skipClose, immediateConceal: false });
+      await beforeLockHook(reason, { skipClose, immediateConceal: false });
     }
     await logoutPromise;
 
-    for (const fn of lockListeners) fn("LOCKED");
-    presentPinScreen({ state: "LOCKED" });
+    // 4. Finish in a clean CLOSED state with the PIN screen completely hidden.
+    setupPhase = null;
+    pendingPin = "";
+    for (const fn of lockListeners) fn(reason);
+    setState(reason === "SESSION_EXPIRED" ? "SESSION_EXPIRED" : "LOCKED");
+    hideOverlayImmediate();
+    applyConcealed(true);
   } finally {
     if (lockBtn) lockBtn.disabled = false;
     transitioning = false;
@@ -693,5 +720,6 @@ if (lockBtn) {
   });
 }
 
-// Start concealed immediately on module evaluation before any content renders
+// Start concealed with the PIN screen completely hidden until the book opens.
+hideOverlayImmediate();
 applyConcealed(true);

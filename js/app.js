@@ -14,11 +14,13 @@ import {
   checkSession,
   isUnlocked,
   isTransitioning,
+  isPinVisible,
   markSessionUnlocked,
   presentPinScreen,
   handleSessionExpired,
   lockNow,
   onLock,
+  onUnlock,
   setBeforeLock,
   setAfterUnlock,
 } from "./auth.js";
@@ -164,23 +166,60 @@ onStep((dir) => {
   else closeDiary();
 });
 
+let opening = false;
+let pendingSessionReason = null;
+
 async function openDiary() {
-  if (!isUnlocked() || isTransitioning() || book.state !== "shut" || ui.modal) return;
-  book.pan = panAim = pageFor(pages.spread);
-  setIgnore(false);
-  const hovered = bookEl.classList.contains("hover");
-  bookEl.classList.remove("hover");
-  await open({ hovered });
+  if (opening || isTransitioning() || book.state !== "shut" || ui.modal || isPinVisible()) return;
+  opening = true;
+  try {
+    book.pan = panAim = pageFor(pages.spread);
+    setIgnore(false);
+    const hovered = bookEl.classList.contains("hover");
+    bookEl.classList.remove("hover");
+
+    if (isUnlocked()) {
+      await open({ hovered });
+      return;
+    }
+
+    // CLOSED -> OPENING: play the complete opening animation before ever showing the PIN screen.
+    const sessionCheck = checkSession();
+    const opened = await open({ hovered });
+    if (!opened) return;
+
+    const sessionInfo = await sessionCheck;
+    if (sessionInfo.state === "UNLOCKED") {
+      const ok = await hydrateTracker();
+      if (ok) {
+        markSessionUnlocked();
+        return;
+      }
+    }
+
+    const effectiveInfo =
+      !sessionInfo.lockedOut &&
+      sessionInfo.state === "LOCKED" &&
+      pendingSessionReason === "SESSION_EXPIRED"
+        ? { ...sessionInfo, state: "SESSION_EXPIRED" }
+        : sessionInfo;
+    pendingSessionReason = null;
+
+    // OPENING complete -> reveal PIN SCREEN over the open book.
+    void presentPinScreen(effectiveInfo);
+  } finally {
+    opening = false;
+  }
 }
 async function closeDiary() {
   if (!isUnlocked() || isTransitioning() || book.state !== "open" || ui.modal) return;
   closeLook();
   await settled();                                    // a page in the air lands first
-  // Manual close plays the existing closing animation, then activates the locked state.
+  // AUTHENTICATED -> CLOSING -> CLOSED (never displays the PIN screen).
   await lockNow({ skipClose: false });
 }
 addEventListener("keydown", (e) => { if (isUnlocked() && !isTransitioning() && e.key === "Escape" && !ui.modal) closeDiary(); });
-bookEl.addEventListener("keydown", (e) => { if (isUnlocked() && !isTransitioning() && e.key === "Enter" && book.state === "shut") { e.preventDefault(); openDiary(); } });
+bookEl.addEventListener("keydown", (e) => { if (!isTransitioning() && !isPinVisible() && e.key === "Enter" && book.state === "shut") { e.preventDefault(); openDiary(); } });
 // A click on the desk closes the book, but only a plain click that both starts and ends clear of it:
 // a page dragged past the edge, or a corner clicked a hair outside, does not count.
 const clearOfBook = (x, y) => {
@@ -623,22 +662,21 @@ setBeforeLock(async (_reason, { skipClose = false } = {}) => {
 });
 
 // Immediately after book is fully closed & locked: stop syncing and clear all tracker DOM data.
-onLock(() => {
+onLock((reason) => {
+  pendingSessionReason = reason === "SESSION_EXPIRED" ? "SESSION_EXPIRED" : null;
   stopDiarySync();
   app.wins = [];
   clearPages();
 });
 
-// After correct PIN verification: hydrate data in background while playing the full existing open animation.
-// auth.js unlocks access ONLY after this promise resolves (opening animation finished).
+// After correct PIN verification: hydrate data while the PIN screen fades out (book is already open).
 setAfterUnlock(async () => {
-  await waitBookIdle();
-  book.pan = panAim = pageFor(pages.spread);
-  const dataReady = hydrateTracker();
-  const opened = book.state === "shut" ? open({ ms: 1000 }) : Promise.resolve(true);
-  await Promise.all([opened, dataReady]);
+  return hydrateTracker();
+});
+
+onUnlock(() => {
   settle();
-  setTimeout(() => void restoreDraftIfAny(), 0);
+  void restoreDraftIfAny();
 });
 
 addEventListener("diary-session-expired", () => void handleSessionExpired());
@@ -653,17 +691,16 @@ settle();
 
 const sessionInfo = await sessionPromise;
 if (sessionInfo.state === "UNLOCKED") {
-  // Valid session on refresh: hydrate while playing the existing opening animation, then allow access.
+  // Valid session on refresh: hydrate while playing the existing opening animation, then reveal diary.
   book.pan = panAim = pageFor(pages.spread);
   await Promise.all([open({ ms: 1000 }), hydrateTracker()]);
   if (isUnlocked()) {
     markSessionUnlocked();
-    void restoreDraftIfAny();
   }
 } else {
-  // Locked / expired / setup: keep the tracker closed and concealed until the correct PIN is entered.
+  // Locked / expired / setup: show only the closed book. Never display the PIN screen until opened.
+  pendingSessionReason = sessionInfo.state === "SESSION_EXPIRED" ? "SESSION_EXPIRED" : null;
   clearPages();
-  await presentPinScreen(sessionInfo);
 }
 
 // test hook: hold the motion at any point, and look at state
